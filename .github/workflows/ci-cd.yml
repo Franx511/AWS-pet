@@ -1,5 +1,5 @@
 # Commit to production for ContractHub.Api (Week 14).
-# Every PR and push: secret scan, then tests. Push to main also: build once, deploy to staging,
+# Every PR and push: secret scan, then tests. Push to main also: build once, deploy that digest to staging,
 # then wait for approval on the `production` Environment and promote the same image.
 # AWS access is OIDC only: each deploy job assumes the role in its Environment's AWS_ROLE_ARN.
 name: ci-cd
@@ -53,19 +53,20 @@ jobs:
       # Testcontainers starts Postgres in Docker, which the ubuntu runner has.
       - run: dotnet test ContractHub.slnx
 
-  deploy-staging:
+  # Build once and hand the image digest to the deploy jobs. The SHA tag is only a label: anyone
+  # holding the staging credential can see the SHA and push to that tag first, so nothing deploys
+  # "whatever has the tag". The repo is IMMUTABLE, so if the tag is already taken the push fails.
+  # To retry a failed deploy use "Re-run failed jobs"; "Re-run all jobs" fails here on purpose.
+  build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
     environment: staging
-    concurrency: # one deploy per environment at a time; never cancel one halfway through
-      group: deploy-staging
-      cancel-in-progress: false
     permissions:
       contents: read
-      id-token: write # only the deploy jobs may request an OIDC token
+      id-token: write # only the build and deploy jobs may request an OIDC token
     outputs:
-      registry: ${{ steps.ecr.outputs.registry }}
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
@@ -74,21 +75,39 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
-      - name: Build and push image tagged with the commit SHA
+      - id: push
+        name: Build and push image tagged with the commit SHA
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/contracthub-staging-api:${{ github.sha }}
         run: |
-          if aws ecr describe-images --repository-name contracthub-staging-api --image-ids imageTag=${{ github.sha }} > /dev/null 2>&1; then
-            echo "Image already pushed (re-run), the repo is IMMUTABLE so it is not rebuilt."
-          else
-            docker build -t "$IMAGE" .
-            docker push "$IMAGE"
-          fi
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
+
+  deploy-staging:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: # one deploy per environment at a time; never cancel one halfway through
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
       - name: Migrate, deploy, health check
-        run: bash scripts/deploy.sh staging "${{ steps.ecr.outputs.registry }}/contracthub-staging-api:${{ github.sha }}"
+        run: bash scripts/deploy.sh staging "${{ steps.ecr.outputs.registry }}/contracthub-staging-api@${{ needs.build.outputs.digest }}"
 
   deploy-production:
-    needs: deploy-staging
+    needs: [build, deploy-staging]
     runs-on: ubuntu-latest
     environment: production # required reviewer approves here, before anything touches production
     concurrency:
@@ -107,15 +126,18 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
       - name: Promote the image tested in staging
         env:
-          SOURCE: ${{ steps.ecr.outputs.registry }}/contracthub-staging-api:${{ github.sha }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          SOURCE: ${{ steps.ecr.outputs.registry }}/contracthub-staging-api@${{ needs.build.outputs.digest }}
           TARGET: ${{ steps.ecr.outputs.registry }}/contracthub-production-api:${{ github.sha }}
         run: |
-          if aws ecr describe-images --repository-name contracthub-production-api --image-ids imageTag=${{ github.sha }} > /dev/null 2>&1; then
+          if aws ecr describe-images --repository-name contracthub-production-api --image-ids imageDigest="$DIGEST" > /dev/null 2>&1; then
             echo "Image already promoted (re-run)."
           else
             docker pull "$SOURCE"
             docker tag "$SOURCE" "$TARGET"
             docker push "$TARGET"
+            # Stop here, before any migration, if the promoted manifest is not the staging one.
+            aws ecr describe-images --repository-name contracthub-production-api --image-ids imageDigest="$DIGEST" > /dev/null
           fi
       - name: Migrate, deploy, health check
-        run: bash scripts/deploy.sh production "${{ steps.ecr.outputs.registry }}/contracthub-production-api:${{ github.sha }}"
+        run: bash scripts/deploy.sh production "${{ steps.ecr.outputs.registry }}/contracthub-production-api@${{ needs.build.outputs.digest }}"
