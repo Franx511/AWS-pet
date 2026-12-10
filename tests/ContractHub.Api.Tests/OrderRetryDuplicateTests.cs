@@ -12,6 +12,7 @@ namespace ContractHub.Api.Tests;
 // retries -> exactly 1 Order, no matter how many times CreateAsync is called. Needs the real
 // Postgres container (contracthub-postgres, port 5433) — the unique index is a real DB
 // constraint, InMemory wouldn't exercise it.
+[Collection("compose-postgres")] // shared DB: these classes must not run MigrateAsync at the same time
 public sealed class OrderRetryDuplicateTests
 {
     // "localhost" hangs ~22s then times out on this machine (Npgsql/IPv6 resolution issue,

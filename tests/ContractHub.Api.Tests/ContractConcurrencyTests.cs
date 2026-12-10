@@ -9,6 +9,7 @@ namespace ContractHub.Api.Tests;
 // (ContractsDbContext.UseXminAsConcurrencyToken, Week 4 fix) closes it. Needs the real
 // Postgres container from the study-guide (contracthub-postgres, port 5433) — InMemory
 // doesn't enforce concurrency tokens, so these are integration tests, not unit tests.
+[Collection("compose-postgres")] // shared DB: these classes must not run MigrateAsync at the same time
 public sealed class ContractConcurrencyTests
 {
     private const string ConnectionString =
