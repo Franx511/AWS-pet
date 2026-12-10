@@ -32,6 +32,19 @@ jobs:
   test:
     needs: gitleaks
     runs-on: ubuntu-latest
+    services:
+      # Some tests expect the docker-compose Postgres on port 5433, so mirror it here.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: contracthub
+          POSTGRES_PASSWORD: contracthub_dev_only
+          POSTGRES_DB: contracthub
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U contracthub -d contracthub"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
