@@ -50,15 +50,15 @@ provider "aws" {
 }
 
 variable "github_repo" {
-  description = "owner/repo của repo chứa pipeline."
+  description = "owner/repo đúng như trong claim `sub`. Repo dùng subject claim bất biến nên có kèm ID: owner@ownerId/repo@repoId (xem GET /repos/{owner}/{repo}/actions/oidc/customization/sub). Tạo lại repo thì repoId đổi."
   type        = string
-  default     = "Franx511/AWS-pet"
+  default     = "Franx511@87139279/AWS-pet@1490814493"
 }
 
 variable "power_user_first_run" {
   description = "true: hai role dùng PowerUserAccess, chỉ để chạy thí nghiệm Câu D lần đầu. false: quyền tối thiểu theo môi trường. Đổi sang false ngay sau thí nghiệm."
   type        = bool
-  default     = true
+  default     = false
 }
 
 data "aws_caller_identity" "current" {}
