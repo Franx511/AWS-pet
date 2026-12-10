@@ -1,0 +1,2 @@
+# Week 14 drill: FAKE key, random characters, not issued by AWS.
+aws_access_key_id = AKIAWO2FKVR32FVQUDU2
