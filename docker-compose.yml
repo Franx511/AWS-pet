@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    # Same name/port the study-guides (Week 3, Week 4) and the Postgres-backed tests
+    # (ContractConcurrencyTests, OrderRetryDuplicateTests) already assume —
+    # containerizing it here must not break those.
+    container_name: contracthub-postgres
+    environment:
+      POSTGRES_USER: contracthub
+      POSTGRES_PASSWORD: contracthub_dev_only
+      POSTGRES_DB: contracthub
+    ports:
+      - "5433:5432"
+    volumes:
+      - contracthub-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U contracthub -d contracthub"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: contracthub-valkey
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: contracthub-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Service names (postgres/valkey) resolve via Docker Compose's network DNS —
+      # localhost inside this container means the container itself, not the host.
+      ConnectionStrings__ContractHub: "Host=postgres;Port=5432;Database=contracthub;Username=contracthub;Password=contracthub_dev_only"
+      ConnectionStrings__Cache: "valkey:6379"
+    ports:
+      - "8080:8080"
+
+volumes:
+  contracthub-postgres-data:

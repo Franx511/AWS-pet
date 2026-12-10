@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ContractHub.Api/ContractHub.Api.csproj" />
+    <Project Path="src/ContractHub.Modules.Contracts/ContractHub.Modules.Contracts.csproj" />
+    <Project Path="src/ContractHub.Modules.Orders/ContractHub.Modules.Orders.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ContractHub.Api.Tests/ContractHub.Api.Tests.csproj" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/ContractHub.Benchmarks/ContractHub.Benchmarks.csproj" />
+  </Folder>
+</Solution>

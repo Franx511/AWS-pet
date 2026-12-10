@@ -1,0 +1,48 @@
+# Terraform / Terragrunt (state can contain secrets; provider binaries are ~686 MB each)
+*.tfstate
+*.tfstate.*
+.terraform/
+.terragrunt-cache/
+crash.log
+*.tfvars
+*.auto.tfvars
+!.terraform.lock.hcl
+
+# .NET build output
+bin/
+obj/
+*.user
+.vs/
+
+# BenchmarkDotNet output: keep only the markdown reports cited by the docs
+BenchmarkDotNet.Artifacts/*
+!BenchmarkDotNet.Artifacts/results/
+BenchmarkDotNet.Artifacts/results/*
+!BenchmarkDotNet.Artifacts/results/*-report-github.md
+benchmarks/**/BenchmarkDotNet.Artifacts/
+
+# Local tool settings and credentials
+.claude/settings.local.json
+.env
+.env.*
+*.pem
+*.key
+id_*
+*accessKeys*.csv
+*credentials*.csv
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Study notes, ADRs, notebooks (kept locally, not needed for CI/CD)
+docs/
+
+# Claude Code hook block log (local evidence, not shared)
+.claude/hooks/blocked.log
+
+# Not for the public repo (decided 2026-12-09): scratch output and a deliberately over-privileged lab.
+infra/Claude outputs/
+infra/lab-iam-overprivileged/

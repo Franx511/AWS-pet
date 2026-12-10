@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/.vs/
+**/BenchmarkDotNet.Artifacts/
+tests/
+benchmarks/
+docs/
+*.md
+.git/
+.gitignore

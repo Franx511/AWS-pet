@@ -1,0 +1,102 @@
+# Commit to production for ContractHub.Api (Week 14).
+# Every PR and push: secret scan, then tests. Push to main also: build once, deploy to staging,
+# then wait for approval on the `production` Environment and promote the same image.
+# AWS access is OIDC only: each deploy job assumes the role in its Environment's AWS_ROLE_ARN.
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-2
+  GITLEAKS_VERSION: 8.30.1
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scan the whole history, not just the last commit
+      - name: Scan for secrets
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
+          # --redact keeps any secret found out of the job log.
+          ./gitleaks git --redact --no-banner --verbose .
+
+  test:
+    needs: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # Testcontainers starts Postgres in Docker, which the ubuntu runner has.
+      - run: dotnet test ContractHub.slnx
+
+  deploy-staging:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write # only the deploy jobs may request an OIDC token
+    outputs:
+      registry: ${{ steps.ecr.outputs.registry }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push image tagged with the commit SHA
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/contracthub-staging-api:${{ github.sha }}
+        run: |
+          if aws ecr describe-images --repository-name contracthub-staging-api --image-ids imageTag=${{ github.sha }} > /dev/null 2>&1; then
+            echo "Image already pushed (re-run), the repo is IMMUTABLE so it is not rebuilt."
+          else
+            docker build -t "$IMAGE" .
+            docker push "$IMAGE"
+          fi
+      - name: Migrate, deploy, health check
+        run: bash scripts/deploy.sh staging "${{ steps.ecr.outputs.registry }}/contracthub-staging-api:${{ github.sha }}"
+
+  deploy-production:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: production # required reviewer approves here, before anything touches production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Promote the image tested in staging
+        env:
+          SOURCE: ${{ steps.ecr.outputs.registry }}/contracthub-staging-api:${{ github.sha }}
+          TARGET: ${{ steps.ecr.outputs.registry }}/contracthub-production-api:${{ github.sha }}
+        run: |
+          if aws ecr describe-images --repository-name contracthub-production-api --image-ids imageTag=${{ github.sha }} > /dev/null 2>&1; then
+            echo "Image already promoted (re-run)."
+          else
+            docker pull "$SOURCE"
+            docker tag "$SOURCE" "$TARGET"
+            docker push "$TARGET"
+          fi
+      - name: Migrate, deploy, health check
+        run: bash scripts/deploy.sh production "${{ steps.ecr.outputs.registry }}/contracthub-production-api:${{ github.sha }}"
