@@ -58,6 +58,9 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     environment: staging
+    concurrency: # one deploy per environment at a time; never cancel one halfway through
+      group: deploy-staging
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write # only the deploy jobs may request an OIDC token
@@ -88,6 +91,9 @@ jobs:
     needs: deploy-staging
     runs-on: ubuntu-latest
     environment: production # required reviewer approves here, before anything touches production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
