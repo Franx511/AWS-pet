@@ -15,6 +15,7 @@ permissions:
 env:
   AWS_REGION: ap-southeast-2
   GITLEAKS_VERSION: 8.30.1
+  TRIVY_VERSION: 0.77.0
 
 jobs:
   gitleaks:
@@ -75,12 +76,20 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
-      - id: push
-        name: Build and push image tagged with the commit SHA
-        env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/contracthub-staging-api:${{ github.sha }}
+      - name: Build image tagged with the commit SHA
         run: |
+          IMAGE="${{ steps.ecr.outputs.registry }}/contracthub-staging-api:${{ github.sha }}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           docker build -t "$IMAGE" .
+      # Scan before the push so an image with a fixable CRITICAL or HIGH CVE never reaches ECR.
+      # --ignore-unfixed: a CVE with no patched version yet cannot be fixed by rebuilding, so it does not fail the job.
+      - name: Scan image for known vulnerabilities
+        run: |
+          curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" | tar -xz trivy
+          ./trivy image --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress "$IMAGE"
+      - id: push
+        name: Push image
+        run: |
           docker push "$IMAGE"
           ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
           echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
